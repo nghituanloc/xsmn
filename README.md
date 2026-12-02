@@ -40,3 +40,7 @@ Push lên nhánh `main` — workflow Actions sẽ deploy toàn bộ thư mục g
 - Realtime chạy 16:10–16:40: có dữ liệu live thì hiện hôm nay, không thì giữ hôm trước.
 - Sau 16:40 tải kết quả đầy đủ ngày hôm nay định kỳ.
 - Chỉ nhận kết quả đúng ngày yêu cầu; nếu nguồn trả ngày cũ (ví dụ tuần trước) thì bỏ, không hiển thị số sai.
+
+## SEO
+
+Đã tối ưu kỹ thuật (title/meta/OG, schema, FAQ, lịch đài, sitemap). Không thể đảm bảo luôn đứng top 1 trên Google vì phụ thuộc cạnh tranh, backlink và hành vi người dùng. Nên gửi lại sitemap trong Google Search Console sau mỗi lần deploy.

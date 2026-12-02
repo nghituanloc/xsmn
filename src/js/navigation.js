@@ -30,7 +30,7 @@ export function updateUI(dateObj) {
   const input = getDateInput();
   if (input) input.value = iso;
 
-  document.title = `KQXS MN - ${getDayNameVi(dateObj)} ${toDMY(dateObj)}`;
+  document.title = `XSMN ${toDMY(dateObj)} (${getDayNameVi(dateObj)}) | KQXS Miền Nam`;
 
   refreshInstallButton();
 }

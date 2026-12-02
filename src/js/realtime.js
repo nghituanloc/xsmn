@@ -19,7 +19,7 @@ function syncTodayChrome(today) {
   const iso = toISO(today);
   const input = getDateInput();
   if (input) input.value = iso;
-  document.title = `KQXS MN - ${getDayNameVi(today)} ${toDMY(today)}`;
+  document.title = `XSMN ${toDMY(today)} (${getDayNameVi(today)}) | KQXS Miền Nam`;
 }
 
 /** Live payload phải thuộc hôm nay và đúng số đài theo lịch */
