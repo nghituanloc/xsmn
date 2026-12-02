@@ -15,6 +15,10 @@ export const REFRESH_START_MIN = 16 * 60 + 10;
 export const RESULT_FINAL_MIN = 16 * 60 + 40;
 export const REALTIME_API_URL = 'https://server-live30.minhngoc.com.vn/xstt/js_m1.js';
 
+/** Title cố định cho Google: luôn dẫn đầu XSMN, không đổi theo ngày xem */
+export const SEO_PAGE_TITLE =
+  'XSMN - Xổ số miền Nam hôm nay - KQXSMN trực tiếp nhanh nhất';
+
 export const PRIZES = [
   { k: 'g8', n: 'Giải 8', cls: 'g8', api: '8' },
   { k: 'g7', n: 'Giải 7', cls: '', api: '7' },

@@ -1,17 +1,10 @@
 import { DAY_MAP, JS_DAY_KEY, PRIZES, REALTIME_API_URL, RESULT_FINAL_MIN } from './constants.js';
 import { appState } from './state.js';
-import {
-  toISO,
-  toDMY,
-  vnNow,
-  getTodayStart,
-  getDateInput,
-  getDayNameVi,
-  isNtimeOnDate,
-} from './date-utils.js';
+import { toISO, vnNow, getTodayStart, getDateInput, isNtimeOnDate } from './date-utils.js';
 import { ensureRealtimeLayout, getRealtimeCell } from './render.js';
 import { appendDay, switchToTodayFinal } from './day-loader.js';
 import { clearRealtimeAnimationsInContainer } from './animations.js';
+import { SEO_PAGE_TITLE } from './constants.js';
 
 export { clearRealtimeAnimationsInContainer };
 
@@ -19,7 +12,7 @@ function syncTodayChrome(today) {
   const iso = toISO(today);
   const input = getDateInput();
   if (input) input.value = iso;
-  document.title = `XSMN ${toDMY(today)} (${getDayNameVi(today)}) | KQXS Miền Nam`;
+  document.title = SEO_PAGE_TITLE;
 }
 
 /** Live payload phải thuộc hôm nay và đúng số đài theo lịch */

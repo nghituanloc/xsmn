@@ -1,3 +1,4 @@
+import { SEO_PAGE_TITLE } from './constants.js';
 import { appState } from './state.js';
 import { isPwaInstallable, promptPwaInstall } from './pwa-install.js';
 import {
@@ -8,8 +9,9 @@ import {
   normalizeBeforeDraw,
   getDateInput,
 } from './date-utils.js';
-import { getDayNameVi } from './date-utils.js';
 import { resetAndLoad, manageAutoRefresh } from './day-loader.js';
+
+export { SEO_PAGE_TITLE };
 
 let messageBannerTimer = null;
 
@@ -30,7 +32,8 @@ export function updateUI(dateObj) {
   const input = getDateInput();
   if (input) input.value = iso;
 
-  document.title = `XSMN ${toDMY(dateObj)} (${getDayNameVi(dateObj)}) | KQXS Miền Nam`;
+  // Giữ title cố định (giống đối thủ top). Ngày xem nằm ở caption trong trang.
+  document.title = SEO_PAGE_TITLE;
 
   refreshInstallButton();
 }
