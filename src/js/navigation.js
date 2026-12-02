@@ -1,6 +1,6 @@
 import { SEO_PAGE_TITLE } from './constants.js';
 import { appState } from './state.js';
-import { isPwaInstallable, promptPwaInstall } from './pwa-install.js';
+import { refreshInstallUi } from './pwa-install.js';
 import {
   vnNow,
   toISO,
@@ -39,16 +39,7 @@ export function updateUI(dateObj) {
 }
 
 export function refreshInstallButton() {
-  const btn = document.getElementById('btnInstallApp');
-  if (!btn) return;
-
-  if (isPwaInstallable()) {
-    btn.hidden = false;
-    btn.onclick = () => promptPwaInstall();
-  } else {
-    btn.hidden = true;
-    btn.onclick = null;
-  }
+  refreshInstallUi();
 }
 
 /* Alias giữ tương thích với pwa-install.js gọi refreshNavButtons */

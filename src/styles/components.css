@@ -53,6 +53,111 @@
   display: none !important;
 }
 
+.install-alert {
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+}
+
+.install-alert[hidden] {
+  display: none !important;
+}
+
+.install-alert-backdrop {
+  position: absolute;
+  inset: 0;
+  background: rgba(17, 24, 39, 0.5);
+}
+
+.install-alert-panel {
+  position: relative;
+  z-index: 1;
+  width: min(100%, 360px);
+  background: #fff;
+  border-radius: 14px;
+  padding: 20px 16px 14px;
+  box-shadow: 0 12px 36px rgba(0, 0, 0, 0.25);
+  text-align: center;
+}
+
+.install-alert-title {
+  margin: 0 0 8px;
+  font-size: 1.15rem;
+  font-weight: 800;
+  color: #111827;
+}
+
+.install-alert-message {
+  margin: 0 0 14px;
+  font-size: 0.95rem;
+  font-weight: 500;
+  color: #374151;
+  line-height: 1.45;
+}
+
+.install-alert-message[hidden] {
+  display: none !important;
+}
+
+.install-alert-steps {
+  margin: 0 0 14px;
+  padding-left: 1.2rem;
+  text-align: left;
+  color: #374151;
+  font-size: 0.95rem;
+  line-height: 1.5;
+}
+
+.install-alert-steps[hidden] {
+  display: none !important;
+}
+
+.install-alert-steps li {
+  margin-bottom: 6px;
+}
+
+.install-alert-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.install-alert-action,
+.install-alert-dismiss {
+  width: 100%;
+  min-height: var(--touch-min);
+  padding: 10px 14px;
+  border-radius: var(--radius);
+  font-size: var(--font-base);
+  font-weight: 700;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.install-alert-action {
+  border: none;
+  background: var(--blue);
+  color: #fff;
+}
+
+.install-alert-action:active {
+  background: #0d47a1;
+}
+
+.install-alert-dismiss {
+  background: #fff;
+  color: #4b5563;
+  border: 1px solid #d1d5db;
+}
+
+body.install-alert-open {
+  overflow: hidden;
+}
+
 .date-shortcuts {
   display: flex;
   flex-wrap: wrap;
