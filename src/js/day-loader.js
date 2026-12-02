@@ -211,17 +211,35 @@ function isViewingTodayOrYesterday(viewingStart, todayStart) {
   );
 }
 
+/** Gần cuối danh sách kết quả (#panels), không phụ thuộc khối SEO phía dưới */
+function isNearEndOfResultPanels() {
+  const panels = document.getElementById('panels');
+  if (!panels) return false;
+  const lastPanel = panels.lastElementChild;
+  if (!lastPanel) return true;
+  const rect = lastPanel.getBoundingClientRect();
+  // Còn cách đáy panel cuối dưới ~1 màn hình → tải thêm trước khi chạm SEO
+  return rect.bottom < window.innerHeight + 480;
+}
+
 export async function loadMoreIfNeeded() {
   if (appState.isLoadingMore || !appState.nextDate) return;
-  const nearBottom = window.innerHeight + window.scrollY >= document.body.offsetHeight - 200;
-  if (!nearBottom) return;
+  if (!isNearEndOfResultPanels()) return;
+
   appState.isLoadingMore = true;
   const targetDate = new Date(appState.nextDate);
   appState.nextDate.setDate(appState.nextDate.getDate() - 1);
   try {
     await appendDay(targetDate);
+  } catch (err) {
+    console.error('[day-loader] loadMoreIfNeeded failed', { targetDate, err });
   } finally {
     appState.isLoadingMore = false;
+  }
+
+  // Tiếp tục nếu vẫn gần cuối (tránh kẹt vì khối SEO làm trang cao)
+  if (appState.nextDate && isNearEndOfResultPanels()) {
+    queuePromise.resolve().then(() => loadMoreIfNeeded());
   }
 }
 

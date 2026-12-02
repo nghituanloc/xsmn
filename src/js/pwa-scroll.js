@@ -32,14 +32,18 @@ export function setupInfiniteScroll() {
   if (appState.scrollAttached) return;
   appState.scrollAttached = true;
   let ticking = false;
-  window.addEventListener('scroll', () => {
+  const onScroll = () => {
     if (ticking) return;
     ticking = true;
     requestAnimationFrame(() => {
       ticking = false;
       handleScrollWork();
     });
-  });
+  };
+  window.addEventListener('scroll', onScroll, { passive: true });
+  document.addEventListener('scroll', onScroll, { passive: true, capture: true });
+  // Panel ngắn lúc đầu: tải thêm ngay, không đợi cuộn xuống hết khối SEO
+  setTimeout(() => loadMoreIfNeeded(), 600);
 }
 
 btnTop?.addEventListener('click', () => {

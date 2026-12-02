@@ -125,6 +125,15 @@ function updatePanelStickyOnly(panel) {
   const dbRow = panel.querySelector('.results-table-db tr[data-prize-key="0"]');
   if (!caption || !headWrap) return;
 
+  const panelRect = panel.getBoundingClientRect();
+  // Panel đã ra khỏi vùng nhìn / gần hết → tắt sticky để không đè lên ngày sau hoặc SEO
+  if (panelRect.bottom < 96 || panelRect.top > window.innerHeight) {
+    panel.classList.add('province-sticky-off');
+    panel.classList.add('caption-sticky-off');
+    return;
+  }
+  panel.classList.remove('caption-sticky-off');
+
   if (!dbRow) {
     panel.classList.remove('province-sticky-off');
     return;
@@ -157,6 +166,7 @@ export function resetStickyProvincePanel(panel) {
     });
   });
   panel.classList.remove('province-sticky-off');
+  panel.classList.remove('caption-sticky-off');
 }
 
 function remeasureColumns() {
