@@ -1,11 +1,56 @@
-import { DAY_MAP, JS_DAY_KEY, PRIZES, REALTIME_API_URL } from './constants.js';
+import { DAY_MAP, JS_DAY_KEY, PRIZES, REALTIME_API_URL, RESULT_FINAL_MIN } from './constants.js';
 import { appState } from './state.js';
-import { toISO } from './date-utils.js';
+import {
+  toISO,
+  toDMY,
+  vnNow,
+  getTodayStart,
+  getDateInput,
+  getDayNameVi,
+  isNtimeOnDate,
+} from './date-utils.js';
 import { ensureRealtimeLayout, getRealtimeCell } from './render.js';
-import { appendDay, reloadDay } from './day-loader.js';
+import { appendDay, switchToTodayFinal } from './day-loader.js';
 import { clearRealtimeAnimationsInContainer } from './animations.js';
 
 export { clearRealtimeAnimationsInContainer };
+
+function syncTodayChrome(today) {
+  const iso = toISO(today);
+  const input = getDateInput();
+  if (input) input.value = iso;
+  document.title = `KQXS MN - ${getDayNameVi(today)} ${toDMY(today)}`;
+}
+
+/** Live payload phải thuộc hôm nay và đúng số đài theo lịch */
+function isLiveDataForToday(data) {
+  const today = getTodayStart();
+  const dayKey = JS_DAY_KEY[today.getDay()];
+  const expectedList = DAY_MAP[dayKey] || [];
+  const provinceIds = data.tinh
+    ? data.tinh.split(',').map((x) => x.trim()).filter(Boolean)
+    : [];
+
+  if (!isNtimeOnDate(data.ntime, today)) {
+    console.error('[realtime] ntime không thuộc hôm nay, bỏ dữ liệu cũ', {
+      ntime: data.ntime,
+      today: toISO(today),
+    });
+    return false;
+  }
+
+  if (!expectedList.length || provinceIds.length !== expectedList.length) {
+    console.error('[realtime] Số đài live không khớp lịch hôm nay', {
+      expected: expectedList.length,
+      got: provinceIds.length,
+      tinh: data.tinh,
+      dayKey,
+    });
+    return false;
+  }
+
+  return true;
+}
 
 function formatRealtimeValue(value) {
   if (value === undefined || value === null) return '';
@@ -64,68 +109,109 @@ function applyRealtimeValueToCell(cell, rawValue) {
   return valueTemplate;
 }
 
+function isPastFinalTime() {
+  const n = vnNow();
+  return n.getHours() * 60 + n.getMinutes() >= RESULT_FINAL_MIN;
+}
+
+/** Khi API live có dữ liệu: chuyển UI sang ngày hôm nay (giữ panel hôm trước bên dưới) */
+async function ensureTodayLivePanel() {
+  const today = getTodayStart();
+  const todayIso = toISO(today);
+  const wasShowingToday = toISO(appState.baseDate) === todayIso;
+
+  appState.baseDate = new Date(today);
+  if (!wasShowingToday) {
+    syncTodayChrome(appState.baseDate);
+  }
+
+  if (!appState.loadedDates.has(todayIso)) {
+    await appendDay(today, true);
+  }
+
+  return document.querySelector(`.panel[data-iso="${todayIso}"]`);
+}
+
 export function updateRealtimeResults(data) {
   if (!data || !data.kq) return;
   cleanupDetachedRealtimeAnimations();
 
-  const iso = toISO(appState.baseDate);
-  let panel = document.querySelector(`.panel[data-iso="${iso}"]`);
-  if (!panel) {
-    if (!appState.loadedDates.has(iso)) {
-      appendDay(appState.baseDate, true).then(() => updateRealtimeResults(data));
-    } else {
+  const apply = async () => {
+    const panel = await ensureTodayLivePanel();
+    if (!panel) {
       setTimeout(() => updateRealtimeResults(data), 300);
+      return;
     }
-    return;
-  }
 
-  const dayKey = JS_DAY_KEY[appState.baseDate.getDay()];
-  const fallbackProvinceList = DAY_MAP[dayKey] || [];
-  const provinceIds = data.tinh ? data.tinh.split(',').map((x) => x.trim()).filter(Boolean) : [];
-  let provinceNames = provinceIds.map((id, idx) => {
-    const numericIndex = parseInt(id, 10) - 1;
-    if (!isNaN(numericIndex) && fallbackProvinceList[numericIndex]) return fallbackProvinceList[numericIndex].n;
-    if (fallbackProvinceList[idx]) return fallbackProvinceList[idx].n;
-    return `Đài ${id}`;
-  });
-  if (provinceNames.length === 0) {
-    provinceNames = fallbackProvinceList.map((p) => p.n);
-  }
-  if (provinceNames.length === 0) return;
+    appState.realtimeHasLiveData = true;
 
-  const cardsRoot = ensureRealtimeLayout(panel, provinceNames);
-  if (!cardsRoot) return;
+    const dayKey = JS_DAY_KEY[appState.baseDate.getDay()];
+    const fallbackProvinceList = DAY_MAP[dayKey] || [];
+    const provinceIds = data.tinh ? data.tinh.split(',').map((x) => x.trim()).filter(Boolean) : [];
+    // Luôn map theo thứ tự lịch ngày (không dùng id-1 để tránh lệch đài)
+    const provinceNames = fallbackProvinceList.map((p) => p.n);
+    if (provinceNames.length === 0) return;
 
-  provinceNames.forEach((_, arrayPos) => {
-    const provinceKey = provinceIds[arrayPos] || String(arrayPos + 1);
-    const provinceData = data.kq && (data.kq[provinceKey] || data.kq[arrayPos] || data.kq[arrayPos + 1]);
-    if (!provinceData) return;
+    const cardsRoot = ensureRealtimeLayout(panel, provinceNames);
+    if (!cardsRoot) return;
 
-    PRIZES.forEach((prize) => {
-      const cell = getRealtimeCell(panel, arrayPos, prize.api);
-      if (!cell) return;
-      const value = applyRealtimeValueToCell(cell, provinceData[prize.api]);
-      if (value === '') return;
-      if (prize.cls) {
-        cell.className = `prize-value ${prize.cls}`;
-      } else {
-        cell.className = 'prize-value';
-      }
+    provinceNames.forEach((_, arrayPos) => {
+      const provinceKey = provinceIds[arrayPos] || String(arrayPos + 1);
+      const provinceData =
+        data.kq && (data.kq[provinceKey] || data.kq[arrayPos] || data.kq[arrayPos + 1]);
+      if (!provinceData) return;
+
+      PRIZES.forEach((prize) => {
+        const cell = getRealtimeCell(panel, arrayPos, prize.api);
+        if (!cell) return;
+        const value = applyRealtimeValueToCell(cell, provinceData[prize.api]);
+        if (value === '') return;
+        if (prize.cls) {
+          cell.className = `prize-value ${prize.cls}`;
+        } else {
+          cell.className = 'prize-value';
+        }
+      });
     });
+  };
+
+  apply().catch((err) => {
+    console.error('[realtime] updateRealtimeResults error', err);
   });
 }
 
 export async function startRealtimeUpdates() {
   appState.realtimeCounter = 0;
-  const iso = toISO(appState.baseDate);
-  if (!appState.loadedDates.has(iso)) {
-    await appendDay(appState.baseDate, true);
-  }
+  // Không tạo khung hôm nay trước; giữ kết quả hôm trước đến khi live có dữ liệu
   setTimeout(() => loadRealtimeData(), 300);
+}
+
+function scheduleRealtimeRetry(delayMs) {
+  if (appState.realtimeTimer) clearTimeout(appState.realtimeTimer);
+  appState.realtimeTimer = setTimeout(loadRealtimeData, delayMs);
+}
+
+async function handleRealtimeUnavailable(reason) {
+  console.warn('[realtime] API trực tiếp chưa có dữ liệu', { reason });
+
+  if (isPastFinalTime()) {
+    if (appState.realtimeTimer) clearTimeout(appState.realtimeTimer);
+    appState.realtimeTimer = null;
+    await switchToTodayFinal();
+    return;
+  }
+
+  // Trước 16h40: giữ kết quả hôm trước, tiếp tục thử lại
+  scheduleRealtimeRetry(5000);
 }
 
 export async function loadRealtimeData() {
   if (appState.realtimeTimer) clearTimeout(appState.realtimeTimer);
+
+  if (isPastFinalTime()) {
+    await switchToTodayFinal();
+    return;
+  }
 
   appState.realtimeCounter += 1;
   const url = `${REALTIME_API_URL}?_=${Date.now()}_${appState.realtimeCounter}`;
@@ -142,7 +228,7 @@ export async function loadRealtimeData() {
     script.onerror = () => {
       if (script.parentNode) document.body.removeChild(script);
       console.error('[realtime] script load failed', { url });
-      appState.realtimeTimer = setTimeout(loadRealtimeData, 5000);
+      handleRealtimeUnavailable('script_error');
     };
     script.onload = () => {
       let retryCount = 0;
@@ -154,21 +240,24 @@ export async function loadRealtimeData() {
           const data = window.kqxs.mn;
 
           if (data.run === 0 || !data.kq) {
-            if (appState.realtimeTimer) clearTimeout(appState.realtimeTimer);
-            appState.realtimeTimer = null;
-            reloadDay(appState.baseDate);
+            handleRealtimeUnavailable(data.run === 0 ? 'run_0' : 'no_kq');
+            return;
+          }
+
+          if (!isLiveDataForToday(data)) {
+            handleRealtimeUnavailable('stale_or_wrong_day');
             return;
           }
 
           updateRealtimeResults(data);
           const delay = data.delay || 3000;
-          appState.realtimeTimer = setTimeout(loadRealtimeData, delay);
+          scheduleRealtimeRetry(delay);
         } else if (retryCount < maxRetries) {
           retryCount += 1;
           setTimeout(checkData, 100);
         } else {
           console.warn('[realtime] no data after retries', { url });
-          appState.realtimeTimer = setTimeout(loadRealtimeData, 5000);
+          handleRealtimeUnavailable('empty_payload');
         }
       };
 
@@ -177,6 +266,6 @@ export async function loadRealtimeData() {
     document.body.appendChild(script);
   } catch (e) {
     console.error('[realtime] loadRealtimeData error', e);
-    appState.realtimeTimer = setTimeout(loadRealtimeData, 5000);
+    handleRealtimeUnavailable('exception');
   }
 }

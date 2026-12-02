@@ -1,4 +1,4 @@
-const CACHE_NAME = 'xsmn-cache-v4';
+const CACHE_NAME = 'xsmn-cache-v6';
 const APP_SHELL = [
   './',
   './index.html',
@@ -31,7 +31,14 @@ self.addEventListener('fetch', (event) => {
   const { request } = event;
   const url = request.url;
 
-  if (url.includes('minhngoc.com.vn/getkqxs') || url.includes('live.minhngoc.net')) {
+  // API live: chỉ mạng, không cache (tránh hiện kết quả phiên/ngày cũ)
+  if (url.includes('server-live30.minhngoc.com.vn') || url.includes('live.minhngoc.net')) {
+    event.respondWith(fetch(request));
+    return;
+  }
+
+  // getkqxs theo ngày: ưu tiên mạng, fallback cache cùng URL ngày đó
+  if (url.includes('minhngoc.com.vn/getkqxs')) {
     event.respondWith(
       fetch(request)
         .then((res) => {

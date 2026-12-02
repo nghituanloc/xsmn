@@ -11,9 +11,9 @@ export const DAY_MAP = {
 export const JS_DAY_KEY = ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'];
 export const DAY_NAMES_VI = ['CHỦ NHẬT', 'THỨ 2', 'THỨ 3', 'THỨ 4', 'THỨ 5', 'THỨ 6', 'THỨ 7'];
 
-export const REFRESH_START_MIN = 16 * 60 + 15;
+export const REFRESH_START_MIN = 16 * 60 + 10;
 export const RESULT_FINAL_MIN = 16 * 60 + 40;
-export const REALTIME_API_URL = 'https://live.minhngoc.net/O0O/0/xstt/js_m1.js';
+export const REALTIME_API_URL = 'https://server-live30.minhngoc.com.vn/xstt/js_m1.js';
 
 export const PRIZES = [
   { k: 'g8', n: 'Giải 8', cls: 'g8', api: '8' },
@@ -29,4 +29,4 @@ export const PRIZES = [
 
 export const PULL_THRESHOLD = 70;
 export const VISIBILITY_REFRESH_GAP = 30000;
-export const STALE_BACKGROUND_MS = 6 * 60 * 60 * 1000; // 6 giờ
+export const STALE_BACKGROUND_MS = 6 * 60 * 60 * 1000; 

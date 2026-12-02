@@ -1,9 +1,10 @@
-import { vnNow, REFRESH_START_MIN } from './date-utils.js';
+import { vnNow, RESULT_FINAL_MIN } from './date-utils.js';
 
 function initialBaseDate() {
   const base = vnNow();
   const currentMinutes = base.getHours() * 60 + base.getMinutes();
-  if (currentMinutes < REFRESH_START_MIN) {
+  // Trước 16h40 chưa có kết quả chính thức → mặc định xem hôm trước
+  if (currentMinutes < RESULT_FINAL_MIN) {
     base.setDate(base.getDate() - 1);
   }
   return base;
@@ -20,6 +21,8 @@ export const appState = {
   realtimeCounter: 0,
   realtimeTimer: null,
   realtimeAnimatingCells: new Map(),
+  realtimeHasLiveData: false,
+  finalSwitchTimer: null,
   refreshTimer: null,
   appInstalled: false,
   deferredInstallPrompt: null,

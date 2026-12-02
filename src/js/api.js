@@ -1,5 +1,5 @@
 import { DAY_MAP, JS_DAY_KEY } from './constants.js';
-import { toISO, isoToDmyDash, toDMY, parseISOToDate, getDayNameVi } from './date-utils.js';
+import { toISO, isoToDmyDash, toDMY, parseISOToDate, getDayNameVi, dmyDashToSlash, sameDmy } from './date-utils.js';
 
 function prettify(s) {
   return s ? s.split('-').map((x) => x.trim()).join('<br>') : '';
@@ -8,6 +8,33 @@ function prettify(s) {
 function pickText(box, sel) {
   const el = box.querySelector(sel);
   return (el?.textContent || '').replace(/\s+/g, ' ').trim();
+}
+
+function emptyProvinceResult(provinceName, dateSlash) {
+  return {
+    province: provinceName,
+    date: dateSlash,
+    g8: '',
+    g7: '',
+    g6: '',
+    g5: '',
+    g4: '',
+    g3: '',
+    g2: '',
+    g1: '',
+    db: '',
+    matched: false,
+  };
+}
+
+function parseBoxMeta(box) {
+  const title = (box.querySelector('.title')?.textContent || '').trim();
+  const m = title.match(/KQXS\s+(.+?)\s+(\d{2}\/\d{2}\/\d{4})/i);
+  return {
+    title,
+    province: m ? m[1].trim() : '',
+    date: m ? m[2] : '',
+  };
 }
 
 function loadJQuery() {
@@ -28,7 +55,7 @@ function loadJQuery() {
   });
 }
 
-export function loadProvince(slug, dmyDash) {
+export function loadProvince(slug, dmyDash, expectedName = '') {
   return new Promise(async (resolve) => {
     const isJqueryReady = await loadJQuery();
     if (!isJqueryReady) {
@@ -36,8 +63,12 @@ export function loadProvince(slug, dmyDash) {
       return;
     }
 
+    const expectedSlash = dmyDashToSlash(dmyDash);
     const scratch = document.getElementById('scratch');
     scratch.id = 'box_kqxs_minhngoc';
+    // Xóa HTML cũ để tránh dính box tuần trước còn sót
+    scratch.innerHTML = '';
+
     const s = document.createElement('script');
     s.src = dmyDash
       ? `https://www.minhngoc.com.vn/getkqxs/${slug}/${dmyDash}.js`
@@ -52,20 +83,40 @@ export function loadProvince(slug, dmyDash) {
       if (s.parentNode) s.parentNode.removeChild(s);
       const holder = document.getElementById('box_kqxs_minhngoc');
       if (holder) holder.id = 'scratch';
+
       const boxes = scratch.querySelectorAll('.box_kqxs_mini');
-      const box = boxes.length ? boxes[boxes.length - 1] : null;
-      if (!box) {
+      if (!boxes.length) {
         console.error('[api] loadProvince: no .box_kqxs_mini after script', { slug, dmyDash });
         resolve(null);
         return;
       }
-      const title = (box.querySelector('.title')?.textContent || '').trim();
-      const m = title.match(/KQXS\s+(.+?)\s+(\d{2}\/\d{2}\/\d{4})/i);
-      const province = m ? m[1] : slug;
-      const dateText = m ? m[2] : '';
+
+      // Chỉ lấy box đúng ngày yêu cầu, không lấy box tuần trước
+      let box = null;
+      let meta = null;
+      for (const candidate of boxes) {
+        const parsed = parseBoxMeta(candidate);
+        if (expectedSlash && sameDmy(parsed.date, expectedSlash)) {
+          box = candidate;
+          meta = parsed;
+          break;
+        }
+      }
+
+      if (!box) {
+        const foundDates = Array.from(boxes).map((b) => parseBoxMeta(b).date).filter(Boolean);
+        console.error('[api] Bỏ kết quả sai ngày (có thể là tuần trước)', {
+          slug,
+          expected: expectedSlash,
+          foundDates,
+        });
+        resolve(null);
+        return;
+      }
+
       resolve({
-        province,
-        date: dateText,
+        province: expectedName || meta.province || slug,
+        date: meta.date,
         g8: prettify(pickText(box, '.giai8')),
         g7: prettify(pickText(box, '.giai7')),
         g6: prettify(pickText(box, '.giai6')),
@@ -75,6 +126,7 @@ export function loadProvince(slug, dmyDash) {
         g2: prettify(pickText(box, '.giai2')),
         g1: prettify(pickText(box, '.giai1')),
         db: prettify(pickText(box, '.giaidb')),
+        matched: true,
       });
     };
     document.body.appendChild(s);
@@ -84,16 +136,39 @@ export function loadProvince(slug, dmyDash) {
 export async function fetchDayData(dateObj) {
   const iso = toISO(dateObj);
   const dash = isoToDmyDash(iso);
+  const expectedSlash = dmyDashToSlash(dash);
   const dayKey = JS_DAY_KEY[dateObj.getDay()];
   const list = DAY_MAP[dayKey] || [];
   const scratch = document.getElementById('scratch');
   scratch.innerHTML = '';
   const results = [];
+  let matchedCount = 0;
+
   for (const p of list) {
-    const data = await loadProvince(p.s, dash);
-    if (data) results.push(data);
+    const data = await loadProvince(p.s, dash, p.n);
+    if (data && data.matched && sameDmy(data.date, expectedSlash)) {
+      results.push(data);
+      matchedCount += 1;
+    } else {
+      // Giữ đúng tên đài theo lịch ngày, không nhét số của ngày khác
+      results.push(emptyProvinceResult(p.n, expectedSlash));
+    }
   }
+
+  if (list.length && matchedCount === 0) {
+    console.warn('[api] Chưa có kết quả đúng ngày', { iso, expectedSlash, provinces: list.map((p) => p.s) });
+  }
+
   const dayName = getDayNameVi(dateObj);
   const shownDate = (iso && toDMY(parseISOToDate(iso))) || '';
-  return { iso, dayName, shownDate, results, dayKey };
+  return {
+    iso,
+    dayName,
+    shownDate,
+    results,
+    dayKey,
+    matchedCount,
+    expectedCount: list.length,
+    hasCompleteResults: matchedCount === list.length && list.length > 0,
+  };
 }

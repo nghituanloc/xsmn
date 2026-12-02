@@ -8,6 +8,9 @@ import {
   parseISOToDate,
   getDateInput,
   getDayNameVi,
+  getTodayStart,
+  getYesterdayStart,
+  minutesUntilFinal,
 } from './date-utils.js';
 import { fetchDayData } from './api.js';
 import { buildDayContent, renderPanel, getDayKeyForDate } from './render.js';
@@ -15,7 +18,7 @@ import { clearRealtimeAnimationsInContainer } from './animations.js';
 import { updateUI } from './navigation.js';
 
 export async function appendDay(dateObj, forRealtime = false) {
-  if (isTodayBeforeCutoff(dateObj)) {
+  if (isTodayBeforeCutoff(dateObj) && !forRealtime) {
     const yesterday = new Date(dateObj);
     yesterday.setDate(yesterday.getDate() - 1);
     return appendDay(yesterday, forRealtime);
@@ -33,7 +36,7 @@ export async function appendDay(dateObj, forRealtime = false) {
       const shownDate = toDMY(dateObj);
       const contentHtml = buildDayContent([], true, dayKey);
       const panelHtml = renderPanel({ iso, dayName, shownDate, contentHtml });
-      panels.insertAdjacentHTML('beforeend', panelHtml);
+      panels.insertAdjacentHTML('afterbegin', panelHtml);
       appState.loadedDates.add(iso);
     }
     return;
@@ -41,7 +44,12 @@ export async function appendDay(dateObj, forRealtime = false) {
 
   appState.loadedDates.add(iso);
   const data = await fetchDayData(dateObj);
-  const contentHtml = buildDayContent(data.results, false, data.dayKey);
+  // Chỉ render số đã khớp đúng ngày; không có thì hiện khung đài theo lịch (trống)
+  const contentHtml = buildDayContent(
+    data.matchedCount > 0 ? data.results : [],
+    data.matchedCount === 0,
+    data.dayKey
+  );
   const panelHtml = renderPanel({
     iso: data.iso,
     dayName: data.dayName,
@@ -61,6 +69,17 @@ export async function reloadDay(dateObj) {
   const data = await fetchDayData(dateObj);
   const caption = panel.querySelector('.caption');
   if (caption) caption.textContent = `${data.dayName} - ${data.shownDate}`;
+
+  // Không ghi đè bằng dữ liệu sai ngày / tuần trước
+  if (data.matchedCount === 0) {
+    console.warn('[day-loader] reloadDay: chưa có kết quả đúng ngày, giữ nguyên UI', {
+      iso,
+      matchedCount: data.matchedCount,
+      expectedCount: data.expectedCount,
+    });
+    return;
+  }
+
   clearRealtimeAnimationsInContainer(panel);
   const body = panel.querySelector('.panel-body');
   if (body) {
@@ -72,27 +91,124 @@ export async function resetAndLoad(dateObj) {
   const panels = document.getElementById('panels');
   panels.innerHTML = '';
   appState.loadedDates = new Set();
+  appState.realtimeHasLiveData = false;
   const normalized = new Date(dateObj);
   appState.baseDate = normalized;
   updateUI(appState.baseDate);
 
-  const n = vnNow();
-  const m = n.getHours() * 60 + n.getMinutes();
-  const today = new Date(n.getFullYear(), n.getMonth(), n.getDate());
-  const todayStart = new Date(today.getFullYear(), today.getMonth(), today.getDate());
-  const viewingStart = new Date(
-    normalized.getFullYear(),
-    normalized.getMonth(),
-    normalized.getDate()
-  );
-  const isInRealtimeWindow =
-    viewingStart.getTime() === todayStart.getTime() &&
-    m >= REFRESH_START_MIN &&
-    m < RESULT_FINAL_MIN;
-
-  await appendDay(appState.baseDate, isInRealtimeWindow);
+  // Luôn tải dữ liệu thật của ngày đang xem (thường là hôm trước trước 16h40)
+  await appendDay(appState.baseDate, false);
   appState.nextDate = new Date(appState.baseDate);
   appState.nextDate.setDate(appState.nextDate.getDate() - 1);
+}
+
+function clearFinalSwitchTimer() {
+  if (appState.finalSwitchTimer) {
+    clearTimeout(appState.finalSwitchTimer);
+    appState.finalSwitchTimer = null;
+  }
+}
+
+/** Sau 16h40: chuyển sang kết quả chính thức ngày hôm nay (chỉ khi đúng ngày) */
+export async function switchToTodayFinal() {
+  clearFinalSwitchTimer();
+  if (appState.realtimeTimer) {
+    clearTimeout(appState.realtimeTimer);
+    appState.realtimeTimer = null;
+  }
+  if (appState.refreshTimer) {
+    clearInterval(appState.refreshTimer);
+    appState.refreshTimer = null;
+  }
+
+  const today = getTodayStart();
+  const todayIso = toISO(today);
+  appState.baseDate = new Date(today);
+  appState.realtimeHasLiveData = false;
+  updateUI(appState.baseDate);
+
+  const data = await fetchDayData(today);
+  const panels = document.getElementById('panels');
+  let panel = document.querySelector(`.panel[data-iso="${todayIso}"]`);
+
+  if (!data.hasCompleteResults) {
+    console.warn('[day-loader] Kết quả hôm nay chưa đúng ngày trên nguồn, giữ chờ và thử lại', {
+      iso: todayIso,
+      matchedCount: data.matchedCount,
+      expectedCount: data.expectedCount,
+    });
+
+    // Có panel live/trống thì cập nhật caption; chưa có thì tạo khung đúng ngày (không nhét số tuần trước)
+    if (!panel && panels) {
+      const contentHtml = buildDayContent([], true, data.dayKey);
+      const panelHtml = renderPanel({
+        iso: data.iso,
+        dayName: data.dayName,
+        shownDate: data.shownDate,
+        contentHtml,
+      });
+      panels.insertAdjacentHTML('afterbegin', panelHtml);
+      appState.loadedDates.add(todayIso);
+      panel = document.querySelector(`.panel[data-iso="${todayIso}"]`);
+    } else if (panel) {
+      const caption = panel.querySelector('.caption');
+      if (caption) caption.textContent = `${data.dayName} - ${data.shownDate}`;
+    }
+
+    appState.nextDate = getYesterdayStart();
+    appState.refreshTimer = setInterval(() => {
+      switchToTodayFinal().catch((err) => {
+        console.error('[day-loader] retry switchToTodayFinal failed', err);
+      });
+    }, 60000);
+    return;
+  }
+
+  if (panel) {
+    clearRealtimeAnimationsInContainer(panel);
+    const caption = panel.querySelector('.caption');
+    if (caption) caption.textContent = `${data.dayName} - ${data.shownDate}`;
+    const body = panel.querySelector('.panel-body');
+    if (body) {
+      body.innerHTML = buildDayContent(data.results, false, data.dayKey);
+    }
+  } else if (panels) {
+    const contentHtml = buildDayContent(data.results, false, data.dayKey);
+    const panelHtml = renderPanel({
+      iso: data.iso,
+      dayName: data.dayName,
+      shownDate: data.shownDate,
+      contentHtml,
+    });
+    panels.insertAdjacentHTML('afterbegin', panelHtml);
+    appState.loadedDates.add(todayIso);
+  }
+
+  appState.nextDate = getYesterdayStart();
+  appState.refreshTimer = setInterval(() => reloadDay(appState.baseDate), 60000);
+}
+
+function scheduleSwitchToTodayFinal() {
+  clearFinalSwitchTimer();
+  const ms = minutesUntilFinal();
+  if (ms <= 0) {
+    switchToTodayFinal();
+    return;
+  }
+  console.log('[day-loader] Hẹn chuyển kết quả hôm nay sau', Math.round(ms / 1000), 'giây');
+  appState.finalSwitchTimer = setTimeout(() => {
+    switchToTodayFinal().catch((err) => {
+      console.error('[day-loader] switchToTodayFinal failed', err);
+    });
+  }, ms);
+}
+
+function isViewingTodayOrYesterday(viewingStart, todayStart) {
+  const yesterdayStart = getYesterdayStart();
+  return (
+    viewingStart.getTime() === todayStart.getTime() ||
+    viewingStart.getTime() === yesterdayStart.getTime()
+  );
 }
 
 export async function loadMoreIfNeeded() {
@@ -112,12 +228,12 @@ export async function loadMoreIfNeeded() {
 export async function manageAutoRefresh() {
   if (appState.refreshTimer) clearInterval(appState.refreshTimer);
   if (appState.realtimeTimer) clearTimeout(appState.realtimeTimer);
+  clearFinalSwitchTimer();
 
   const n = vnNow();
   const m = n.getHours() * 60 + n.getMinutes();
   const viewingDate = parseISOToDate(getDateInput().value);
-  const today = new Date(n.getFullYear(), n.getMonth(), n.getDate());
-  const todayStart = new Date(today.getFullYear(), today.getMonth(), today.getDate());
+  const todayStart = getTodayStart(n);
   const viewingStart = new Date(
     viewingDate.getFullYear(),
     viewingDate.getMonth(),
@@ -125,30 +241,20 @@ export async function manageAutoRefresh() {
   );
 
   if (
-    viewingStart.getTime() === todayStart.getTime() &&
+    isViewingTodayOrYesterday(viewingStart, todayStart) &&
     m >= REFRESH_START_MIN &&
     m < RESULT_FINAL_MIN
   ) {
-    if (appState.baseDate.getTime() !== todayStart.getTime()) {
-      appState.baseDate = new Date(today);
-      updateUI(appState.baseDate);
-    }
+    // Giữ kết quả hôm trước trên UI; chỉ chuyển sang hôm nay khi API live có dữ liệu
+    scheduleSwitchToTodayFinal();
+    const { startRealtimeUpdates } = await import('./realtime.js');
+    await startRealtimeUpdates();
+    return;
+  }
 
-    const iso = toISO(appState.baseDate);
-    const existingPanel = document.querySelector(`.panel[data-iso="${iso}"]`);
-    if (existingPanel) {
-      clearRealtimeAnimationsInContainer(existingPanel);
-      existingPanel.remove();
-      appState.loadedDates.delete(iso);
-    }
-
-    if (!appState.loadedDates.has(iso)) {
-      await appendDay(appState.baseDate, true);
-    }
-
-    if (m < RESULT_FINAL_MIN) {
-      const { startRealtimeUpdates } = await import('./realtime.js');
-      await startRealtimeUpdates();
+  if (isViewingTodayOrYesterday(viewingStart, todayStart) && m >= RESULT_FINAL_MIN) {
+    if (viewingStart.getTime() !== todayStart.getTime() || !appState.loadedDates.has(toISO(todayStart))) {
+      await switchToTodayFinal();
     } else {
       appState.refreshTimer = setInterval(() => reloadDay(appState.baseDate), 60000);
     }

@@ -6,8 +6,8 @@
 
 - Chọn ngày để xem kết quả từng tỉnh theo lịch quay (bảng ngang, chữ lớn).
 - Tải thêm tự động khi cuộn (về các ngày trước).
-- Cập nhật realtime trong khung giờ quay (16:15–16:40).
-- Nút chuyển ngày chặn xem trước giờ quay để tránh dữ liệu sai.
+- Cập nhật realtime trong khung giờ quay (16:10–16:40).
+- Nếu API trực tiếp lỗi/chưa có dữ liệu: giữ kết quả hôm trước đến 16:40, sau đó mới hiện hôm nay.
 
 ## Chạy cục bộ
 
@@ -36,5 +36,7 @@ Push lên nhánh `main` — workflow Actions sẽ deploy toàn bộ thư mục g
 
 ## Lưu ý dữ liệu
 
-- Trước 16:15, nếu chọn “hôm nay” sẽ tự chuyển sang “hôm qua” để tránh hiển thị sai.
-- Realtime chỉ chạy từ 16:15–16:40; sau đó chuyển sang tải kết quả đầy đủ định kỳ.
+- Trước 16:40, mặc định xem hôm trước; chọn “hôm nay” cũng chuyển về hôm trước nếu chưa có kết quả chính thức.
+- Realtime chạy 16:10–16:40: có dữ liệu live thì hiện hôm nay, không thì giữ hôm trước.
+- Sau 16:40 tải kết quả đầy đủ ngày hôm nay định kỳ.
+- Chỉ nhận kết quả đúng ngày yêu cầu; nếu nguồn trả ngày cũ (ví dụ tuần trước) thì bỏ, không hiển thị số sai.
