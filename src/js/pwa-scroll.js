@@ -24,8 +24,17 @@ export function detectInstalledMode() {
   const standalone =
     window.matchMedia('(display-mode: standalone)').matches ||
     window.matchMedia('(display-mode: fullscreen)').matches ||
+    window.matchMedia('(display-mode: minimal-ui)').matches ||
     window.navigator.standalone === true;
-  if (standalone) appState.appInstalled = true;
+  if (standalone) {
+    appState.appInstalled = true;
+    document.body.classList.add('app-installed');
+    try {
+      localStorage.setItem('xsmn-app-installed', '1');
+    } catch (_) {
+      /* ignore */
+    }
+  }
 }
 
 export function setupInfiniteScroll() {

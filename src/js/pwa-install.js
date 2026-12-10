@@ -2,15 +2,49 @@ import { appState } from './state.js';
 
 const DISMISS_KEY = 'xsmn-install-dismissed-at';
 const DISMISS_DAYS = 7;
+const INSTALLED_KEY = 'xsmn-app-installed';
 
 export function isStandaloneMode() {
   return (
-    appState.appInstalled ||
     window.matchMedia('(display-mode: standalone)').matches ||
     window.matchMedia('(display-mode: fullscreen)').matches ||
     window.matchMedia('(display-mode: minimal-ui)').matches ||
     window.navigator.standalone === true
   );
+}
+
+function readInstalledFlag() {
+  try {
+    return localStorage.getItem(INSTALLED_KEY) === '1';
+  } catch (_) {
+    return false;
+  }
+}
+
+function writeInstalledFlag(installed) {
+  try {
+    if (installed) localStorage.setItem(INSTALLED_KEY, '1');
+    else localStorage.removeItem(INSTALLED_KEY);
+  } catch (err) {
+    console.warn('[pwa] Không lưu trạng thái đã cài app', err);
+  }
+}
+
+/** Đã cài app (standalone / cờ local / relatedApps) */
+export function isAppInstalled() {
+  return Boolean(appState.appInstalled || isStandaloneMode() || readInstalledFlag());
+}
+
+function applyInstalledUiState(installed) {
+  appState.appInstalled = Boolean(installed);
+  if (installed) writeInstalledFlag(true);
+  document.body.classList.toggle('app-installed', Boolean(installed));
+  const btn = document.getElementById('btnInstallApp');
+  if (btn) {
+    btn.hidden = Boolean(installed);
+    if (installed) btn.onclick = null;
+  }
+  if (installed) hideInstallAlert();
 }
 
 function isIosLike() {
@@ -43,7 +77,18 @@ function needsInstallGuide(mode = getInstallMode()) {
 }
 
 export function shouldShowInstallButton() {
-  return !isStandaloneMode();
+  return !isAppInstalled();
+}
+
+async function detectInstalledRelatedApps() {
+  if (!navigator.getInstalledRelatedApps) return false;
+  try {
+    const apps = await navigator.getInstalledRelatedApps();
+    return Array.isArray(apps) && apps.length > 0;
+  } catch (err) {
+    console.warn('[pwa] getInstalledRelatedApps lỗi', err);
+    return false;
+  }
 }
 
 /** @deprecated dùng shouldShowInstallButton */
@@ -195,7 +240,7 @@ function setAlertContent({ title, message, actionLabel, steps = [], showSteps = 
 }
 
 export function showInstallAlert(force = false) {
-  if (isStandaloneMode()) {
+  if (isAppInstalled()) {
     hideInstallAlert();
     return;
   }
@@ -308,7 +353,9 @@ async function runNativeInstall() {
     if (outcome === 'accepted') {
       appState.deferredInstallPrompt = null;
       markAlertDismissed();
-      hideInstallAlert();
+      // Ẩn ngay; appinstalled sẽ xác nhận lại
+      applyInstalledUiState(true);
+      return;
     }
     refreshInstallUi();
   } catch (err) {
@@ -327,26 +374,27 @@ export function getInstallButtonLabel() {
 }
 
 export function refreshInstallUi() {
-  const btn = document.getElementById('btnInstallApp');
-  if (btn) {
-    if (shouldShowInstallButton()) {
-      btn.hidden = false;
-      btn.textContent = getInstallButtonLabel();
-      btn.setAttribute('aria-label', getInstallButtonLabel());
-      btn.onclick = () => promptPwaInstall();
-    } else {
-      btn.hidden = true;
-      btn.onclick = null;
-    }
+  if (isAppInstalled()) {
+    applyInstalledUiState(true);
+    console.log('[pwa] Ẩn nút cài app vì đã cài');
+    return;
   }
 
-  if (isStandaloneMode()) {
-    hideInstallAlert();
-  }
+  document.body.classList.remove('app-installed');
+  const btn = document.getElementById('btnInstallApp');
+  if (!btn) return;
+
+  btn.hidden = false;
+  btn.textContent = getInstallButtonLabel();
+  btn.setAttribute('aria-label', getInstallButtonLabel());
+  btn.onclick = () => promptPwaInstall();
 }
 
 export async function promptPwaInstall() {
-  if (isStandaloneMode()) return;
+  if (isAppInstalled()) {
+    applyInstalledUiState(true);
+    return;
+  }
 
   const mode = getInstallMode();
 
@@ -372,38 +420,54 @@ export async function promptPwaInstall() {
 }
 
 export function setupPwaInstallPrompt() {
-  if (isStandaloneMode()) {
-    appState.appInstalled = true;
-    hideInstallAlert();
-    const btn = document.getElementById('btnInstallApp');
-    if (btn) btn.hidden = true;
-    console.log('[pwa] Đang chạy ở chế độ app, ẩn thông báo cài');
+  // Đã mở như app hoặc đã có cờ cài trước đó
+  if (isAppInstalled()) {
+    applyInstalledUiState(true);
+    console.log('[pwa] Đã cài app, ẩn nút/thông báo cài');
     return;
   }
 
   refreshInstallUi();
 
-  // Hiện alert giữa màn hình sau khi trang ổn định
+  // Bổ sung kiểm tra related apps (Chrome/Edge)
+  detectInstalledRelatedApps().then((installed) => {
+    if (installed) {
+      applyInstalledUiState(true);
+      console.log('[pwa] Phát hiện app đã cài qua getInstalledRelatedApps');
+    }
+  });
+
+  // Theo dõi khi chuyển sang chế độ standalone
+  try {
+    const mq = window.matchMedia('(display-mode: standalone)');
+    const onDisplayModeChange = () => {
+      if (isStandaloneMode()) applyInstalledUiState(true);
+    };
+    if (mq.addEventListener) mq.addEventListener('change', onDisplayModeChange);
+    else if (mq.addListener) mq.addListener(onDisplayModeChange);
+  } catch (err) {
+    console.warn('[pwa] Không theo dõi display-mode', err);
+  }
+
+  // Hiện alert giữa màn hình sau khi trang ổn định (chỉ khi chưa cài)
   setTimeout(() => {
-    if (!isStandaloneMode()) showInstallAlert(false);
+    if (!isAppInstalled()) showInstallAlert(false);
   }, 1000);
 
   window.addEventListener('beforeinstallprompt', (e) => {
     e.preventDefault();
+    if (isAppInstalled()) return;
     appState.deferredInstallPrompt = e;
     clearAlertDismissed();
     console.log('[pwa] Có thể cài app bằng hộp thoại hệ thống');
     refreshInstallUi();
-    // Không ép hiện hướng dẫn; chỉ gợi ý cài nhanh trên nền tảng hỗ trợ
     showInstallAlert(true);
   });
 
   window.addEventListener('appinstalled', () => {
-    appState.appInstalled = true;
     appState.deferredInstallPrompt = null;
-    hideInstallAlert();
     markAlertDismissed();
-    console.log('[pwa] App đã được cài');
-    refreshInstallUi();
+    applyInstalledUiState(true);
+    console.log('[pwa] App đã được cài, ẩn nút Cài ứng dụng');
   });
 }

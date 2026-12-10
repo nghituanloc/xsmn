@@ -53,6 +53,12 @@
   display: none !important;
 }
 
+/* Đã cài app: luôn ẩn nút và hộp thoại cài */
+body.app-installed #btnInstallApp,
+body.app-installed #installAlertDialog {
+  display: none !important;
+}
+
 .install-alert {
   position: fixed;
   inset: 0;
