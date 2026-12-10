@@ -1,4 +1,4 @@
-const CACHE_NAME = 'xsmn-cache-v12';
+const CACHE_NAME = 'xsmn-cache-v13';
 const APP_SHELL = [
   './',
   './index.html',

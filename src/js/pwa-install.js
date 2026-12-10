@@ -33,8 +33,13 @@ function isSafariBrowser() {
 export function getInstallMode() {
   if (appState.deferredInstallPrompt) return 'native';
   if (isIosLike()) return 'ios';
-  if (isMacOs() && isSafariBrowser()) return 'macos';
+  // macOS (Safari hoặc trình duyệt không có beforeinstallprompt): hướng dẫn ghim
+  if (isMacOs()) return 'macos';
   return 'manual';
+}
+
+function needsInstallGuide(mode = getInstallMode()) {
+  return mode === 'ios' || mode === 'macos';
 }
 
 export function shouldShowInstallButton() {
@@ -68,36 +73,29 @@ function getGuideContent(mode) {
       message: 'Ghim XSMN vào Dock để mở nhanh như ứng dụng.',
       buttonLabel: 'Thêm vào Dock',
       actionLabel: 'Xem hướng dẫn',
-      steps: [
-        'Mở trang này bằng Safari trên Mac.',
-        'Vào menu Tệp (File).',
-        'Chọn Thêm vào Dock (Add to Dock).',
-        'Hoặc dùng nút Chia sẻ rồi chọn Thêm vào Dock.',
-      ],
+      steps: isSafariBrowser()
+        ? [
+            'Mở trang này bằng Safari trên Mac.',
+            'Vào menu Tệp (File).',
+            'Chọn Thêm vào Dock (Add to Dock).',
+            'Hoặc dùng nút Chia sẻ rồi chọn Thêm vào Dock.',
+          ]
+        : [
+            'Trên Mac, nên mở bằng Safari để thêm vào Dock.',
+            'Vào menu Tệp (File).',
+            'Chọn Thêm vào Dock (Add to Dock).',
+            'Hoặc dùng Chrome/Edge rồi bấm Cài ứng dụng nếu trình duyệt hỗ trợ.',
+          ],
     };
   }
 
-  if (mode === 'native') {
-    return {
-      title: 'Cài XSMN thành ứng dụng',
-      message: 'Cài XSMN thành app để xem kết quả nhanh hơn, dùng như ứng dụng.',
-      buttonLabel: 'Cài ứng dụng',
-      actionLabel: 'Cài ngay',
-      steps: [],
-    };
-  }
-
+  // native / các nền tảng cài trực tiếp: không dùng hướng dẫn từng bước
   return {
     title: 'Cài XSMN thành ứng dụng',
-    message: 'Cài XSMN thành app hoặc ghim ra màn hình để mở nhanh hơn.',
+    message: 'Cài XSMN thành app để xem kết quả nhanh hơn, dùng như ứng dụng.',
     buttonLabel: 'Cài ứng dụng',
-    actionLabel: 'Xem hướng dẫn',
-    steps: [
-      'Mở menu trình duyệt (thường là ba chấm góc trên).',
-      'Chọn Cài ứng dụng / Install app hoặc Cài XSMN.',
-      'Xác nhận để thêm lối tắt ra màn hình hoặc thanh ứng dụng.',
-      'Nếu không thấy mục Cài, thử Chrome hoặc Edge bản mới.',
-    ],
+    actionLabel: 'Cài ngay',
+    steps: [],
   };
 }
 
@@ -204,6 +202,12 @@ export function showInstallAlert(force = false) {
   if (!force && wasAlertDismissedRecently()) return;
 
   const mode = getInstallMode();
+  // Chỉ tự hiện alert khi là iOS/macOS (hướng dẫn) hoặc đã có hộp thoại cài native
+  if (!needsInstallGuide(mode) && mode !== 'native') {
+    console.log('[pwa] Bỏ qua alert tự động: chờ beforeinstallprompt', { mode });
+    return;
+  }
+
   const content = getGuideContent(mode);
   const dialog = setAlertContent({
     title: content.title,
@@ -232,8 +236,12 @@ export function dismissInstallAlert() {
   console.log('[pwa] Người dùng đóng thông báo cài app');
 }
 
-/** Hiện bước hướng dẫn trong cùng hộp thoại alert (iOS/macOS/manual) */
+/** Hiện bước hướng dẫn: chỉ dùng cho iOS / macOS */
 export function showInstallGuide(mode = getInstallMode()) {
+  if (!needsInstallGuide(mode)) {
+    console.log('[pwa] Không hiện hướng dẫn trên nền tảng này', { mode });
+    return;
+  }
   const content = getGuideContent(mode);
   const dialog = setAlertContent({
     title: content.title,
@@ -264,20 +272,33 @@ async function handleInstallAlertAction() {
     return;
   }
 
-  if (mode === 'native' && appState.deferredInstallPrompt) {
+  // Android / Windows / Chrome: cài trực tiếp
+  if (mode === 'native' || appState.deferredInstallPrompt) {
     hideInstallAlert();
     await runNativeInstall();
     return;
   }
 
-  // iOS / macOS / manual: chuyển sang các bước hướng dẫn trong alert
-  showInstallGuide(mode);
+  // Chỉ iOS / macOS mới sang màn hướng dẫn
+  if (needsInstallGuide(mode)) {
+    showInstallGuide(mode);
+    return;
+  }
+
+  hideInstallAlert();
+  console.warn('[pwa] Chưa có hộp thoại cài app của trình duyệt');
 }
 
 async function runNativeInstall() {
   const prompt = appState.deferredInstallPrompt;
   if (!prompt) {
-    showInstallGuide('manual');
+    console.warn('[pwa] deferredInstallPrompt chưa sẵn sàng, không hiện hướng dẫn thủ công');
+    try {
+      const { showMessageBanner } = await import('./navigation.js');
+      showMessageBanner('Trình duyệt chưa sẵn sàng cài. Thử lại sau hoặc dùng Chrome/Edge.');
+    } catch (_) {
+      /* ignore */
+    }
     return;
   }
   try {
@@ -292,7 +313,12 @@ async function runNativeInstall() {
     refreshInstallUi();
   } catch (err) {
     console.error('[pwa] Không mở được hộp thoại cài app', err);
-    showInstallGuide('manual');
+    try {
+      const { showMessageBanner } = await import('./navigation.js');
+      showMessageBanner('Không mở được hộp thoại cài. Thử lại hoặc dùng Chrome/Edge.');
+    } catch (_) {
+      /* ignore */
+    }
   }
 }
 
@@ -320,12 +346,29 @@ export function refreshInstallUi() {
 }
 
 export async function promptPwaInstall() {
-  // Nút trên trang: mở lại alert (bỏ qua cooldown)
-  if (appState.deferredInstallPrompt) {
-    showInstallAlert(true);
+  if (isStandaloneMode()) return;
+
+  const mode = getInstallMode();
+
+  // iOS / macOS: chỉ hiện hướng dẫn ghim
+  if (needsInstallGuide(mode)) {
+    showInstallGuide(mode);
     return;
   }
-  showInstallAlert(true);
+
+  // Android / Windows / Linux / Chrome: cài trực tiếp, không hiện hướng dẫn
+  if (appState.deferredInstallPrompt) {
+    await runNativeInstall();
+    return;
+  }
+
+  console.warn('[pwa] Bấm Cài ứng dụng nhưng chưa có beforeinstallprompt');
+  try {
+    const { showMessageBanner } = await import('./navigation.js');
+    showMessageBanner('Trình duyệt chưa sẵn sàng cài. Thử lại sau hoặc dùng Chrome/Edge.');
+  } catch (_) {
+    /* ignore */
+  }
 }
 
 export function setupPwaInstallPrompt() {
@@ -351,6 +394,7 @@ export function setupPwaInstallPrompt() {
     clearAlertDismissed();
     console.log('[pwa] Có thể cài app bằng hộp thoại hệ thống');
     refreshInstallUi();
+    // Không ép hiện hướng dẫn; chỉ gợi ý cài nhanh trên nền tảng hỗ trợ
     showInstallAlert(true);
   });
 
