@@ -13,25 +13,121 @@ import {
   minutesUntilFinal,
 } from './date-utils.js';
 import { fetchDayData } from './api.js';
-import { buildDayContent, renderPanel, getDayKeyForDate } from './render.js';
+import {
+  buildDayContent,
+  renderPanel,
+  getDayKeyForDate,
+  renderLoadStatus,
+  renderLoadMoreStatus,
+} from './render.js';
 import { clearRealtimeAnimationsInContainer } from './animations.js';
 import { updateUI } from './navigation.js';
 
-export async function appendDay(dateObj, forRealtime = false) {
+function getPanelsEl() {
+  return document.getElementById('panels');
+}
+
+function removePanelsStatus() {
+  const panels = getPanelsEl();
+  if (!panels) return;
+  panels.querySelectorAll('[data-load-status]').forEach((el) => el.remove());
+}
+
+function removeLoadMoreStatus() {
+  const panels = getPanelsEl();
+  if (!panels) return;
+  panels.querySelectorAll('[data-load-more-status]').forEach((el) => el.remove());
+}
+
+function showPanelsLoading() {
+  const panels = getPanelsEl();
+  if (!panels) return;
+  panels.innerHTML = renderLoadStatus({
+    kind: 'loading',
+    title: 'Đang tải...',
+    detail: 'Đang lấy kết quả xổ số, vui lòng chờ.',
+  });
+}
+
+function showPanelsError(err) {
+  const panels = getPanelsEl();
+  if (!panels) return;
+  console.error('[day-loader] Không tải được kết quả', err);
+  panels.innerHTML = renderLoadStatus({
+    kind: 'error',
+    title: 'Không tải được kết quả',
+    detail: 'Mạng yếu hoặc nguồn dữ liệu gặp sự cố. Vui lòng thử lại.',
+  });
+  const btn = panels.querySelector('[data-action="retry-load"]');
+  btn?.addEventListener('click', () => {
+    void retryCurrentLoad();
+  });
+}
+
+function showLoadMoreLoading() {
+  const panels = getPanelsEl();
+  if (!panels) return;
+  removeLoadMoreStatus();
+  panels.insertAdjacentHTML(
+    'beforeend',
+    renderLoadMoreStatus({
+      kind: 'loading',
+      title: 'Đang tải thêm...',
+    })
+  );
+}
+
+function showLoadMoreError(targetDate, err) {
+  const panels = getPanelsEl();
+  if (!panels) return;
+  console.error('[day-loader] Không tải thêm được ngày', { targetDate, err });
+  removeLoadMoreStatus();
+  panels.insertAdjacentHTML(
+    'beforeend',
+    renderLoadMoreStatus({
+      kind: 'error',
+      title: 'Không tải thêm được',
+      detail: 'Kiểm tra mạng rồi thử lại.',
+    })
+  );
+  const btn = panels.querySelector('[data-action="retry-load-more"]');
+  btn?.addEventListener('click', () => {
+    removeLoadMoreStatus();
+    appState.nextDate = new Date(targetDate);
+    void loadMoreIfNeeded();
+  });
+}
+
+async function retryCurrentLoad() {
+  try {
+    await resetAndLoad(appState.baseDate);
+    await manageAutoRefresh();
+  } catch (err) {
+    console.error('[day-loader] Thử lại tải kết quả thất bại', err);
+    showPanelsError(err);
+  }
+}
+
+export async function appendDay(dateObj, forRealtime = false, options = {}) {
   if (isTodayBeforeCutoff(dateObj) && !forRealtime) {
     const yesterday = new Date(dateObj);
     yesterday.setDate(yesterday.getDate() - 1);
-    return appendDay(yesterday, forRealtime);
+    return appendDay(yesterday, forRealtime, options);
   }
 
   const iso = toISO(dateObj);
   if (appState.loadedDates.has(iso) && !forRealtime) return;
 
-  const panels = document.getElementById('panels');
+  const panels = getPanelsEl();
+  if (!panels) {
+    console.error('[day-loader] appendDay: thiếu #panels');
+    throw new Error('Thiếu #panels');
+  }
   const dayKey = getDayKeyForDate(dateObj);
 
   if (forRealtime) {
     if (!appState.loadedDates.has(iso)) {
+      removePanelsStatus();
       const dayName = getDayNameVi(dateObj);
       const shownDate = toDMY(dateObj);
       const contentHtml = buildDayContent([], true, dayKey);
@@ -42,8 +138,25 @@ export async function appendDay(dateObj, forRealtime = false) {
     return;
   }
 
-  appState.loadedDates.add(iso);
-  const data = await fetchDayData(dateObj);
+  let data;
+  try {
+    data = await fetchDayData(dateObj);
+  } catch (err) {
+    console.error('[day-loader] appendDay fetchDayData lỗi', { iso, err });
+    throw err;
+  }
+
+  // Tải lần đầu: không có số đúng ngày → coi như lỗi nguồn/mạng để hiện Thử lại
+  if (options.failIfEmpty && data.expectedCount > 0 && data.matchedCount === 0) {
+    const emptyErr = new Error('Không lấy được kết quả đúng ngày');
+    console.error('[day-loader] appendDay không có dữ liệu khớp ngày', {
+      iso,
+      expectedCount: data.expectedCount,
+      matchedCount: data.matchedCount,
+    });
+    throw emptyErr;
+  }
+
   // Chỉ render số đã khớp đúng ngày; không có thì hiện khung đài theo lịch (trống)
   const contentHtml = buildDayContent(
     data.matchedCount > 0 ? data.results : [],
@@ -56,7 +169,10 @@ export async function appendDay(dateObj, forRealtime = false) {
     shownDate: data.shownDate,
     contentHtml,
   });
+  removePanelsStatus();
+  removeLoadMoreStatus();
   panels.insertAdjacentHTML('beforeend', panelHtml);
+  appState.loadedDates.add(iso);
 }
 
 export async function reloadDay(dateObj) {
@@ -88,18 +204,31 @@ export async function reloadDay(dateObj) {
 }
 
 export async function resetAndLoad(dateObj) {
-  const panels = document.getElementById('panels');
-  panels.innerHTML = '';
+  const panels = getPanelsEl();
+  if (!panels) {
+    console.error('[day-loader] resetAndLoad: thiếu #panels');
+    throw new Error('Thiếu #panels');
+  }
+
   appState.loadedDates = new Set();
   appState.realtimeHasLiveData = false;
   const normalized = new Date(dateObj);
   appState.baseDate = normalized;
   updateUI(appState.baseDate);
 
-  // Luôn tải dữ liệu thật của ngày đang xem (thường là hôm trước trước 16h40)
-  await appendDay(appState.baseDate, false);
-  appState.nextDate = new Date(appState.baseDate);
-  appState.nextDate.setDate(appState.nextDate.getDate() - 1);
+  showPanelsLoading();
+
+  try {
+    // Luôn tải dữ liệu thật của ngày đang xem (thường là hôm trước trước 16h40)
+    await appendDay(appState.baseDate, false, { failIfEmpty: true });
+    appState.nextDate = new Date(appState.baseDate);
+    appState.nextDate.setDate(appState.nextDate.getDate() - 1);
+  } catch (err) {
+    console.error('[day-loader] resetAndLoad thất bại', { date: toISO(appState.baseDate), err });
+    appState.nextDate = null;
+    showPanelsError(err);
+    throw err;
+  }
 }
 
 function clearFinalSwitchTimer() {
@@ -128,7 +257,7 @@ export async function switchToTodayFinal() {
   updateUI(appState.baseDate);
 
   const data = await fetchDayData(today);
-  const panels = document.getElementById('panels');
+  const panels = getPanelsEl();
   let panel = document.querySelector(`.panel[data-iso="${todayIso}"]`);
 
   if (!data.hasCompleteResults) {
@@ -140,6 +269,7 @@ export async function switchToTodayFinal() {
 
     // Có panel live/trống thì cập nhật caption; chưa có thì tạo khung đúng ngày (không nhét số tuần trước)
     if (!panel && panels) {
+      removePanelsStatus();
       const contentHtml = buildDayContent([], true, data.dayKey);
       const panelHtml = renderPanel({
         iso: data.iso,
@@ -164,6 +294,7 @@ export async function switchToTodayFinal() {
     return;
   }
 
+  removePanelsStatus();
   if (panel) {
     clearRealtimeAnimationsInContainer(panel);
     const caption = panel.querySelector('.caption');
@@ -213,9 +344,10 @@ function isViewingTodayOrYesterday(viewingStart, todayStart) {
 
 /** Gần cuối danh sách kết quả (#panels), không phụ thuộc khối SEO phía dưới */
 function isNearEndOfResultPanels() {
-  const panels = document.getElementById('panels');
+  const panels = getPanelsEl();
   if (!panels) return false;
-  const lastPanel = panels.lastElementChild;
+  const panelsOnly = panels.querySelectorAll('.panel');
+  const lastPanel = panelsOnly[panelsOnly.length - 1];
   if (!lastPanel) return true;
   const rect = lastPanel.getBoundingClientRect();
   // Còn cách đáy panel cuối dưới ~1 màn hình → tải thêm trước khi chạm SEO
@@ -225,21 +357,28 @@ function isNearEndOfResultPanels() {
 export async function loadMoreIfNeeded() {
   if (appState.isLoadingMore || !appState.nextDate) return;
   if (!isNearEndOfResultPanels()) return;
+  if (getPanelsEl()?.querySelector('[data-load-status="error"]')) return;
 
   appState.isLoadingMore = true;
   const targetDate = new Date(appState.nextDate);
   appState.nextDate.setDate(appState.nextDate.getDate() - 1);
+  showLoadMoreLoading();
   try {
     await appendDay(targetDate);
+    removeLoadMoreStatus();
   } catch (err) {
     console.error('[day-loader] loadMoreIfNeeded failed', { targetDate, err });
+    appState.nextDate = new Date(targetDate);
+    showLoadMoreError(targetDate, err);
+    appState.isLoadingMore = false;
+    return;
   } finally {
     appState.isLoadingMore = false;
   }
 
   // Tiếp tục nếu vẫn gần cuối (tránh kẹt vì khối SEO làm trang cao)
   if (appState.nextDate && isNearEndOfResultPanels()) {
-    queuePromise.resolve().then(() => loadMoreIfNeeded());
+    void Promise.resolve().then(() => loadMoreIfNeeded());
   }
 }
 

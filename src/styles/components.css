@@ -512,6 +512,62 @@ body.install-alert-open {
   margin: 0;
 }
 
+.load-status,
+.load-more-status {
+  margin: 16px 0;
+  padding: 28px 16px;
+  text-align: center;
+  background: var(--panel);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow);
+}
+
+.load-status-title {
+  margin: 0;
+  font-size: var(--font-heading);
+  font-weight: 700;
+  color: var(--text);
+}
+
+.load-status-detail {
+  margin: 10px 0 0;
+  font-size: var(--font-label);
+  line-height: 1.5;
+  color: #4b5563;
+}
+
+.load-status--loading .load-status-title,
+.load-more-status--loading .load-status-title {
+  color: var(--blue);
+}
+
+.load-status--error .load-status-title,
+.load-more-status--error .load-status-title {
+  color: var(--red);
+}
+
+.btn-retry {
+  margin-top: 16px;
+  min-height: var(--touch-min);
+  padding: 10px 20px;
+  font-size: var(--font-base);
+  font-weight: 700;
+  border: 2px solid var(--blue);
+  border-radius: var(--radius);
+  background: #fff;
+  color: var(--blue);
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.btn-retry:active {
+  background: #e8eef7;
+}
+
+.load-more-status {
+  padding: 18px 16px;
+}
+
 .scroll-top {
   position: fixed;
   right: 16px;

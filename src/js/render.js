@@ -114,6 +114,33 @@ export function buildDayContent(cols, forRealtime, dayKey) {
   return buildResultsTable(provinceEntriesFromCols(cols));
 }
 
+/** Khối trạng thái tải / lỗi trong #panels (tránh trang trắng khi mạng chậm) */
+export function renderLoadStatus({ kind, title, detail = '', retryLabel = 'Thử lại' }) {
+  const isError = kind === 'error';
+  const retryHtml = isError
+    ? `<button type="button" class="btn-retry" data-action="retry-load">${escapeHtml(retryLabel)}</button>`
+    : '';
+  return `
+    <div class="load-status load-status--${isError ? 'error' : 'loading'}" role="status" aria-live="polite" data-load-status="${isError ? 'error' : 'loading'}">
+      <p class="load-status-title">${escapeHtml(title)}</p>
+      ${detail ? `<p class="load-status-detail">${escapeHtml(detail)}</p>` : ''}
+      ${retryHtml}
+    </div>`;
+}
+
+export function renderLoadMoreStatus({ kind, title, detail = '', retryLabel = 'Thử lại' }) {
+  const isError = kind === 'error';
+  const retryHtml = isError
+    ? `<button type="button" class="btn-retry" data-action="retry-load-more">${escapeHtml(retryLabel)}</button>`
+    : '';
+  return `
+    <div class="load-more-status load-more-status--${isError ? 'error' : 'loading'}" role="status" aria-live="polite" data-load-more-status="${isError ? 'error' : 'loading'}">
+      <p class="load-status-title">${escapeHtml(title)}</p>
+      ${detail ? `<p class="load-status-detail">${escapeHtml(detail)}</p>` : ''}
+      ${retryHtml}
+    </div>`;
+}
+
 export function renderPanel({ iso, dayName, shownDate, contentHtml }) {
   const captionId = `caption-${iso}`;
   return `

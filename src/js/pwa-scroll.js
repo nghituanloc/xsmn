@@ -117,8 +117,11 @@ export function setupVisibilityRefresh() {
       console.log('[pwa] App ở background quá 6 giờ, tải lại dữ liệu hôm nay');
       appState.lastVisibilityRefresh = nowTs;
       const today = vnNow();
-      resetAndLoad(today);
-      manageAutoRefresh();
+      resetAndLoad(today)
+        .then(() => manageAutoRefresh())
+        .catch((err) => {
+          console.error('[pwa] Tải lại sau background thất bại', err);
+        });
       return;
     }
 

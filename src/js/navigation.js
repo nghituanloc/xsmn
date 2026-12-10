@@ -70,8 +70,11 @@ export function handleDateChange() {
     return;
   }
   const { normalized } = normalizeBeforeDraw(d);
-  resetAndLoad(normalized);
-  manageAutoRefresh();
+  resetAndLoad(normalized)
+    .then(() => manageAutoRefresh())
+    .catch((err) => {
+      console.error('[navigation] Đổi ngày tải dữ liệu thất bại', err);
+    });
 }
 
 export function toggleDatePicker() {

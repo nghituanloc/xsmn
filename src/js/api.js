@@ -55,39 +55,67 @@ function loadJQuery() {
   });
 }
 
+const PROVINCE_LOAD_TIMEOUT_MS = 15000;
+
 export function loadProvince(slug, dmyDash, expectedName = '') {
   return new Promise(async (resolve) => {
+    let settled = false;
+    let timeoutId = null;
+    let scriptEl = null;
+
+    const finish = (value) => {
+      if (settled) return;
+      settled = true;
+      if (timeoutId != null) clearTimeout(timeoutId);
+      resolve(value);
+    };
+
     const isJqueryReady = await loadJQuery();
     if (!isJqueryReady) {
-      resolve(null);
+      finish(null);
       return;
     }
 
     const expectedSlash = dmyDashToSlash(dmyDash);
     const scratch = document.getElementById('scratch');
+    if (!scratch) {
+      console.error('[api] loadProvince: thiếu #scratch', { slug, dmyDash });
+      finish(null);
+      return;
+    }
     scratch.id = 'box_kqxs_minhngoc';
     // Xóa HTML cũ để tránh dính box tuần trước còn sót
     scratch.innerHTML = '';
 
-    const s = document.createElement('script');
-    s.src = dmyDash
+    const restoreScratchId = () => {
+      const holder = document.getElementById('box_kqxs_minhngoc');
+      if (holder) holder.id = 'scratch';
+    };
+
+    timeoutId = setTimeout(() => {
+      restoreScratchId();
+      if (scriptEl?.parentNode) scriptEl.parentNode.removeChild(scriptEl);
+      console.error('[api] loadProvince timeout', { slug, dmyDash, ms: PROVINCE_LOAD_TIMEOUT_MS });
+      finish(null);
+    }, PROVINCE_LOAD_TIMEOUT_MS);
+
+    scriptEl = document.createElement('script');
+    scriptEl.src = dmyDash
       ? `https://www.minhngoc.com.vn/getkqxs/${slug}/${dmyDash}.js`
       : `https://www.minhngoc.com.vn/getkqxs/${slug}.js`;
-    s.onerror = () => {
-      const holder = document.getElementById('box_kqxs_minhngoc');
-      if (holder) holder.id = 'scratch';
+    scriptEl.onerror = () => {
+      restoreScratchId();
       console.error('[api] loadProvince failed', { slug, dmyDash });
-      resolve(null);
+      finish(null);
     };
-    s.onload = () => {
-      if (s.parentNode) s.parentNode.removeChild(s);
-      const holder = document.getElementById('box_kqxs_minhngoc');
-      if (holder) holder.id = 'scratch';
+    scriptEl.onload = () => {
+      if (scriptEl.parentNode) scriptEl.parentNode.removeChild(scriptEl);
+      restoreScratchId();
 
       const boxes = scratch.querySelectorAll('.box_kqxs_mini');
       if (!boxes.length) {
         console.error('[api] loadProvince: no .box_kqxs_mini after script', { slug, dmyDash });
-        resolve(null);
+        finish(null);
         return;
       }
 
@@ -110,11 +138,11 @@ export function loadProvince(slug, dmyDash, expectedName = '') {
           expected: expectedSlash,
           foundDates,
         });
-        resolve(null);
+        finish(null);
         return;
       }
 
-      resolve({
+      finish({
         province: expectedName || meta.province || slug,
         date: meta.date,
         g8: prettify(pickText(box, '.giai8')),
@@ -129,7 +157,7 @@ export function loadProvince(slug, dmyDash, expectedName = '') {
         matched: true,
       });
     };
-    document.body.appendChild(s);
+    document.body.appendChild(scriptEl);
   });
 }
 
@@ -140,6 +168,10 @@ export async function fetchDayData(dateObj) {
   const dayKey = JS_DAY_KEY[dateObj.getDay()];
   const list = DAY_MAP[dayKey] || [];
   const scratch = document.getElementById('scratch');
+  if (!scratch) {
+    console.error('[api] fetchDayData: thiếu #scratch', { iso });
+    throw new Error('Thiếu #scratch');
+  }
   scratch.innerHTML = '';
   const results = [];
   let matchedCount = 0;

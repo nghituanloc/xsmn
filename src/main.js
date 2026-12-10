@@ -18,8 +18,11 @@ window.addEventListener('load', () => {
   setupVisibilityRefresh();
   setupPullToRefresh();
   bindNavigation();
-  resetAndLoad(appState.baseDate);
-  manageAutoRefresh();
   setupInfiniteScroll();
   initStickyProvinceHeaders();
+  resetAndLoad(appState.baseDate)
+    .then(() => manageAutoRefresh())
+    .catch((err) => {
+      console.error('[main] Khởi tạo tải dữ liệu thất bại', err);
+    });
 });
